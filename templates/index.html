@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF to Markdown 변환기</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <h1>📄 PDF to Markdown 변환기</h1>
+        <p class="subtitle">PDF 파일을 업로드하여 Markdown 형식으로 변환하세요</p>
+        
+        <div class="upload-box" id="uploadBox">
+            <div class="upload-area" id="uploadArea">
+                <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="17 8 12 3 7 8"></polyline>
+                    <line x1="12" y1="3" x2="12" y2="15"></line>
+                </svg>
+                <h3>PDF 파일을 선택하거나 여기에 끌어다 놓으세요</h3>
+                <p>최대 크기: 16MB</p>
+                <button type="button" class="btn-select">파일 선택</button>
+                <input type="file" id="fileInput" accept=".pdf" hidden>
+                <div style="margin-top:14px">
+                    <label style="user-select:none; cursor:pointer">
+                        <input type="checkbox" id="forceOcr" style="margin-right:6px">
+                        이미지 기반(OCR) 강제 사용
+                    </label>
+                </div>
+            </div>
+        </div>
+        
+        <div id="statusMessage" class="status-message" style="display: none;"></div>
+        
+        <div class="file-info" id="fileInfo" style="display: none;">
+            <h4>선택된 파일:</h4>
+            <p id="fileName"></p>
+            <button class="btn-convert" id="convertBtn">변환 시작</button>
+            <button class="btn-cancel" id="cancelBtn">취소</button>
+        </div>
+    </div>
+
+    <script>
+        const uploadArea = document.getElementById('uploadArea');
+        const fileInput = document.getElementById('fileInput');
+        const fileName = document.getElementById('fileName');
+        const fileInfo = document.getElementById('fileInfo');
+        const statusMessage = document.getElementById('statusMessage');
+        const convertBtn = document.getElementById('convertBtn');
+        const cancelBtn = document.getElementById('cancelBtn');
+        
+        const btnSelect = uploadArea.querySelector('.btn-select');
+        
+        // 파일 선택 버튼 클릭
+        btnSelect.addEventListener('click', () => fileInput.click());
+        
+        // 파일 입력 변경
+        fileInput.addEventListener('change', handleFileSelect);
+        
+        // 드래그 앤 드롭
+        uploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadArea.classList.add('dragover');
+        });
+        
+        uploadArea.addEventListener('dragleave', () => {
+            uploadArea.classList.remove('dragover');
+        });
+        
+        uploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadArea.classList.remove('dragover');
+            
+            const files = e.dataTransfer.files;
+            if (files.length > 0) {
+                fileInput.files = files;
+                handleFileSelect({ target: fileInput });
+            }
+        });
+        
+        // 파일 선택 처리
+        function handleFileSelect(e) {
+            const file = e.target.files[0];
+            if (file) {
+                if (file.type !== 'application/pdf') {
+                    showStatus('PDF 파일만 업로드할 수 있습니다.', 'error');
+                    return;
+                }
+                
+                if (file.size > 16 * 1024 * 1024) {
+                    showStatus('파일 크기가 16MB를 초과합니다.', 'error');
+                    return;
+                }
+                
+                fileName.textContent = file.name;
+                fileInfo.style.display = 'block';
+            }
+        }
+        
+        // 변환 시작
+        convertBtn.addEventListener('click', () => {
+            const formData = new FormData();
+            formData.append('file', fileInput.files[0]);
+            const forceOcr = document.getElementById('forceOcr').checked;
+            formData.append('force_ocr', String(forceOcr));
+            
+            showStatus('변환 중입니다. 잠시만 기다려주세요...', 'info');
+            convertBtn.disabled = true;
+            
+            fetch('/upload', {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => {
+                if (response.ok) {
+                    return response.blob().then(blob => {
+                        const url = window.URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = fileInput.files[0].name.replace('.pdf', '.md');
+                        document.body.appendChild(a);
+                        a.click();
+                        window.URL.revokeObjectURL(url);
+                        document.body.removeChild(a);
+                        
+                        showStatus('변환이 완료되었습니다!', 'success');
+                        resetForm();
+                    });
+                } else {
+                    return response.json().then(data => {
+                        showStatus(`오류: ${data.error}`, 'error');
+                    });
+                }
+            })
+            .catch(error => {
+                showStatus(`오류가 발생했습니다: ${error.message}`, 'error');
+            })
+            .finally(() => {
+                convertBtn.disabled = false;
+            });
+        });
+        
+        // 취소
+        cancelBtn.addEventListener('click', resetForm);
+        
+        function resetForm() {
+            fileInput.value = '';
+            fileInfo.style.display = 'none';
+            fileName.textContent = '';
+        }
+        
+        function showStatus(message, type) {
+            statusMessage.textContent = message;
+            statusMessage.className = `status-message ${type}`;
+            statusMessage.style.display = 'block';
+            
+            if (type === 'success' || type === 'error') {
+                setTimeout(() => {
+                    statusMessage.style.display = 'none';
+                }, 5000);
+            }
+        }
+    </script>
+</body>
+</html>
+
